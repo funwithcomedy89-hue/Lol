@@ -1,0 +1,171 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>हिंदी कहानी वीडियो जनरेटर</title><style>
+body{margin:0;font-family:system-ui,"Noto Sans Devanagari",sans-serif;background:#17122e;color:#fff;padding:16px;max-width:480px;margin:auto}
+h1{font-size:22px}label{display:block;margin:12px 0 4px;font-weight:600}
+input,textarea,select,button,a.btn{width:100%;box-sizing:border-box;padding:13px;border-radius:12px;border:0;font:inherit}
+button,a.btn{background:#ffd23f;color:#1b1340;font-weight:700;margin-top:14px;display:block;text-align:center;text-decoration:none}
+button:disabled{opacity:.5}#log{white-space:pre-wrap;background:#0004;padding:10px;border-radius:10px;margin-top:12px;min-height:20px}
+canvas,video{width:100%;border-radius:14px;margin-top:12px;display:none}small{opacity:.7}
+</style></head><body>
+<h1>🎬 हिंदी कहानी वीडियो जनरेटर</h1>
+<label>Sarvam API Key</label><input id="key" type="password" autocomplete="off" placeholder="अपनी key यहाँ चिपकाएँ">
+<small>Key सिर्फ़ इसी ब्राउज़र में रहती है और केवल Sarvam को भेजी जाती है।</small>
+<label>कहानी किस बारे में हो?</label><textarea id="idea" rows="3">एक छोटी चींटी जो अपनी होशियारी से घमंडी शेर को सबक सिखाती है</textarea>
+<label>लंबाई</label><select id="len"><option value="10">लगभग 1 मिनट</option><option value="6">लगभग 30–40 सेकंड</option><option value="18">लगभग 2 मिनट</option></select>
+<button id="go">▶ वीडियो बनाओ</button>
+<button id="demo" style="background:#8fe3c0">बिना Key के टेस्ट (आवाज़ नहीं, सिर्फ़ beep)</button>
+<div id="log"></div><canvas id="c" width="720" height="1280"></canvas><div id="out"></div>
+<script>
+const $=id=>document.getElementById(id),log=m=>$('log').textContent=m;
+const API='https://api.sarvam.ai',TAU=Math.PI*2,SR=44100;
+try{$('key').value=localStorage.getItem('sk')||''}catch(e){}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function call(path,body,key){
+ for(let n=0;n<5;n++){let r;
+  try{r=await fetch(API+path,{method:'POST',headers:{'api-subscription-key':key,'Content-Type':'application/json'},body:JSON.stringify(body)})}
+  catch(e){if(n<2){await sleep(1500);continue}throw new Error('Sarvam से संपर्क नहीं हुआ। इंटरनेट देखें, और फ़ाइल को Chrome में खोलें।')}
+  if(r.ok)return r.json();
+  if((r.status===429||r.status>=500)&&n<4){await sleep(2000*(n+1));continue}
+  const t=(await r.text()).slice(0,300);
+  throw new Error(r.status===401||r.status===403?'API Key गलत है या चालू नहीं है।':r.status===402?'Sarvam account में credits ख़त्म हैं।':'Sarvam error '+r.status+': '+t)}}
+const TYPES=['boy','girl','man','woman','oldman','oldwoman','ant','lion','rabbit','dog','cat','monkey','elephant','bird'];
+const PLACES=['village','forest','city','home','river','night'];
+const SFX=['none','magic','thunder','rain','bird','bell','laugh','footsteps','splash','roar','boing'];
+function parseStory(s){
+ const a=s.indexOf('{'),b=s.lastIndexOf('}');const j=JSON.parse(s.slice(a,b+1));
+ const chars=(j.characters||[]).slice(0,4).map((c,i)=>({id:String(c.id),name:String(c.name||c.id),type:TYPES.includes(c.type)?c.type:'boy',gender:c.gender==='female'?'female':'male'}));
+ const lines=[];(j.scenes||[]).forEach(sc=>(sc.lines||[]).forEach(l=>{const text=String(l.text||'').trim().slice(0,400);if(!text)return;
+  lines.push({who:chars.some(c=>c.id===String(l.who))?String(l.who):'narrator',text,place:PLACES.includes(sc.place)?sc.place:'village',sfx:SFX.includes(l.sfx)?l.sfx:'none'})}));
+ if(!lines.length||!chars.length)throw new Error('empty');
+ return{title:String(j.title||'एक कहानी'),chars,lines}}
+async function makeStory(idea,n,key){
+ const sys=`तुम बच्चों के लिए मज़ेदार हिंदी कहानी लेखक हो। केवल JSON लौटाओ, और कुछ नहीं:
+{"title":"...","characters":[{"id":"c1","name":"हिंदी नाम","type":"${TYPES.join('|')}","gender":"male|female"}],"scenes":[{"place":"${PLACES.join('|')}","lines":[{"who":"narrator या character id","text":"देवनागरी हिंदी","sfx":"${SFX.join('|')}"}]}]}
+नियम: 2 से 4 किरदार। कुल लगभग ${n} lines। हर line छोटी (अधिकतम 18 शब्द)। narrator कहानी जोड़े, किरदार खुद डायलॉग बोलें। पूरी कहानी: शुरुआत, मोड़, अंत और सीख।`;
+ let last;for(let i=0;i<2;i++){
+  const r=await call('/v1/chat/completions',{model:'sarvam-105b',messages:[{role:'system',content:sys},{role:'user',content:idea}],temperature:.7,max_tokens:4096,reasoning_effort:null,response_format:{type:'json_object'}},key);
+  try{return parseStory(r.choices[0].message.content)}catch(e){last=e}}
+ throw new Error('कहानी ठीक से नहीं बनी, दोबारा बटन दबाएँ।')}
+const VOICES={male:['ashutosh','mani','ratan','rahul','amit','sunny'],female:['priya','suhani','ishita','pooja','roopa','neha']};
+function castVoices(st){const n={male:0,female:0};st.chars.forEach(c=>{c.voice=VOICES[c.gender][n[c.gender]++%6];
+ c.pace=['boy','girl','ant','rabbit','bird','monkey'].includes(c.type)?1.12:['oldman','oldwoman','elephant','lion'].includes(c.type)?.88:1})}
+async function speak(text,voice,pace,key,ac){
+ const r=await call('/text-to-speech',{text,language_code:'hi-IN',target_language_code:'hi-IN',model:'bulbul:v3',speaker:voice,pace,speech_sample_rate:24000},key);
+ const bin=atob(r.audios[0]),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+ return ac.decodeAudioData(u.buffer)}
+function beep(ac,text,i){const d=Math.min(3,.6+text.length*.04),b=ac.createBuffer(1,d*SR|0,SR),a=b.getChannelData(0);
+ for(let k=0;k<a.length;k++){const t=k/SR;a[k]=Math.sin(TAU*(180+i*60)*t)*.12*Math.max(0,Math.sin(TAU*4*t))}return b}
+// ---------- sound mix ----------
+async function mix(st,bufs){
+ let t=2.2;st.lines.forEach((l,i)=>{l.start=t;l.dur=bufs[i].duration;t+=l.dur+.45});
+ const total=t+2.5,oc=new OfflineAudioContext(2,Math.ceil(total*SR),SR);
+ const tone=(at,f,d,v,type='sine',f2)=>{const o=oc.createOscillator(),g=oc.createGain();o.type=type;o.frequency.setValueAtTime(f,at);if(f2)o.frequency.exponentialRampToValueAtTime(f2,at+d);
+  g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(v,at+.01);g.gain.exponentialRampToValueAtTime(.0001,at+d);o.connect(g).connect(oc.destination);o.start(at);o.stop(at+d+.05)};
+ const nb=oc.createBuffer(1,SR*2,SR);{const a=nb.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1}
+ const noise=(at,d,v,f,type='bandpass')=>{const s=oc.createBufferSource(),fl=oc.createBiquadFilter(),g=oc.createGain();s.buffer=nb;s.loop=true;fl.type=type;fl.frequency.value=f;
+  g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(v,at+d*.2);g.gain.exponentialRampToValueAtTime(.0001,at+d);s.connect(fl).connect(g).connect(oc.destination);s.start(at);s.stop(at+d)};
+ const FX={magic:a=>[0,1,2,3,4].forEach(i=>tone(a+i*.07,880*Math.pow(1.19,i),.4,.1)),thunder:a=>noise(a,1.6,.7,180,'lowpass'),rain:a=>noise(a,2,.12,3500,'highpass'),
+  bird:a=>[0,.18,.42].forEach(d=>tone(a+d,2200,.12,.09,'sine',3400)),bell:a=>{tone(a,1320,1,.15);tone(a,1980,.8,.07)},laugh:a=>[0,1,2,3].forEach(i=>tone(a+i*.13,520-i*40,.1,.1,'triangle')),
+  footsteps:a=>[0,1,2,3].forEach(i=>noise(a+i*.25,.09,.35,400,'lowpass')),splash:a=>noise(a,.7,.3,1200),roar:a=>{tone(a,140,1,.18,'sawtooth',70);noise(a,1,.35,300,'lowpass')},boing:a=>tone(a,500,.45,.2,'triangle',130)};
+ st.lines.forEach((l,i)=>{const s=oc.createBufferSource(),g=oc.createGain();s.buffer=bufs[i];g.gain.value=1.05;s.connect(g).connect(oc.destination);s.start(l.start);
+  if(FX[l.sfx])FX[l.sfx](Math.max(0,l.start-.3));if(i&&st.lines[i-1].place!==l.place)noise(l.start-.45,.45,.25,900)});
+ // soft background music (stays quiet under the voices)
+ const ch=[[60,64,67],[57,60,64],[53,57,60],[55,59,62]],hz=m=>440*Math.pow(2,(m-69)/12);
+ for(let b=0,at=0;at<total-1;b++,at+=.5){const c=ch[(b>>2)%4];tone(at,hz(c[[0,1,2,1][b%4]]+12),.45,.035,'triangle');if(b%4===0)tone(at,hz(c[0]-12),1.8,.06)}
+ [523,659,784,1047].forEach((f,i)=>{tone(.2+i*.15,f,.6,.12);tone(total-2+i*.15,f,.8,.12)});
+ return{audio:await oc.startRendering(),total}}
+// ---------- drawing ----------
+const cv=$('c'),x=cv.getContext('2d'),W=720,H=1280;
+const circ=(a,b,r,f,s=true)=>{x.beginPath();x.arc(a,b,r,0,TAU);x.fillStyle=f;x.fill();if(s){x.strokeStyle='#1b1340';x.lineWidth=5;x.stroke()}};
+const oval=(a,b,rx,ry,f,rot=0)=>{x.beginPath();x.ellipse(a,b,rx,ry,rot,0,TAU);x.fillStyle=f;x.fill();x.strokeStyle='#1b1340';x.lineWidth=5;x.stroke()};
+const box=(a,b,w,h,r,f)=>{x.beginPath();x.roundRect(a,b,w,h,r);x.fillStyle=f;x.fill();x.strokeStyle='#1b1340';x.lineWidth=5;x.stroke()};
+const ln=(p,w=8,c='#1b1340')=>{x.beginPath();p.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.strokeStyle=c;x.lineWidth=w;x.lineCap='round';x.stroke()};
+function background(p,t){const night=p==='night',g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,night?'#0d0b33':p==='home'?'#f6c99f':'#6ec9ff');g.addColorStop(1,night?'#2f2a6b':p==='home'?'#f9e2c4':'#d9f4ff');x.fillStyle=g;x.fillRect(0,0,W,H);
+ if(night){for(let i=0;i<50;i++)circ(i*137%W,i*211%600,2+i%3,'#fff',false);circ(590,230,55,'#fff1b0')}
+ else if(p!=='home'){circ(600,220,60,'#ffd94a');for(let i=0;i<3;i++){const cx=((i*300+t*14)%950)-110,cy=300+i*70;[[0,0,35],[40,-18,45],[85,0,35]].forEach(c=>circ(cx+c[0],cy+c[1],c[2],'#fff',false))}}
+ const ground=p==='home'?'#b97a4b':p==='city'?'#8a8f9c':night?'#1f5c4a':'#6cc36a';x.fillStyle=ground;x.fillRect(0,870,W,H-870);ln([[0,870],[W,870]],6);
+ if(p==='forest')[60,230,500,670].forEach((a,i)=>{box(a-18,640,36,240,8,'#8b5a2b');circ(a,610,95+i%2*20,'#2f8f4e')});
+ if(p==='city')[[20,260],[190,380],[380,300],[540,420]].forEach(([a,h],i)=>{box(a,870-h,150,h,6,['#f28f79','#8fa8f2','#f2cf79','#a98ff2'][i]);for(let r=0;r<h-70;r+=70)for(let c=0;c<2;c++)box(a+25+c*65,895-h+r,35,40,4,'#fff6c2')});
+ if(p==='village'||night)[90,520].forEach(a=>{box(a,700,170,170,6,'#f3b562');x.beginPath();x.moveTo(a-25,705);x.lineTo(a+85,605);x.lineTo(a+195,705);x.closePath();x.fillStyle='#d9534f';x.fill();x.stroke();box(a+60,780,50,90,4,'#7a4a2b')});
+ if(p==='river'){box(-20,880,W+40,150,0,'#3fa9e0');for(let i=0;i<8;i++){const a=(i*110+t*50)%800-40;ln([[a,920+i%3*35],[a+45,920+i%3*35]],6,'#fff')}}
+ if(p==='home'){box(90,430,200,220,10,'#9fd8ff');ln([[190,430],[190,650]]);ln([[90,540],[290,540]]);box(450,450,170,130,8,'#fff');circ(535,515,35,'#ff8a65')}}
+const COL=['#ff6b6b','#4f7cff','#2fb67c','#b05ad9'];
+function figure(c,i,cx,cy,s,talk,mouth,t){x.save();x.translate(cx,cy+(talk?-Math.abs(Math.sin(t*8))*12:Math.sin(t*2+i)*4));x.scale(s,s);
+ const col=COL[i%4],ty=c.type,human=TYPES.indexOf(ty)<6;
+ if(human){const kid=ty==='boy'||ty==='girl',old=ty.startsWith('old'),fem=['girl','woman','oldwoman'].includes(ty),hair=old?'#ddd':'#2b1b14';if(kid)x.scale(.82,.82);
+  ln([[-30,-90],[-35,0]],20);ln([[30,-90],[35,0]],20);ln([[-55,-200],[-110,talk?-230+Math.sin(t*7)*20:-110]],18,'#e8a87c');ln([[55,-200],[110,-110]],18,'#e8a87c');
+  if(fem)circ(0,-310,100,hair);box(-65,-235,130,fem?180:150,35,col);circ(0,-310,85,'#f2bd8f');
+  x.beginPath();x.arc(0,-325,86,Math.PI*1.05,Math.PI*1.95);x.closePath();x.fillStyle=hair;x.fill();
+  if(ty==='oldman')oval(0,-255,45,20,'#eee');if(old){ln([[-55,-312],[-12,-312]],4);ln([[12,-312],[55,-312]],4)}}
+ else{const fur={ant:'#b5472e',lion:'#f2b34c',rabbit:'#eee8e8',dog:'#c58b5a',cat:'#f29d52',monkey:'#9a6842',elephant:'#a9b4c6',bird:'#47c25a'}[ty];
+  ln([[-35,-60],[-45,0]],18);ln([[35,-60],[45,0]],18);
+  if(ty==='lion')circ(0,-260,135,'#b9661f');if(ty==='rabbit'){oval(-40,-390,24,80,fur,-.15);oval(40,-390,24,80,fur,.15)}
+  if(ty==='elephant'){oval(-105,-270,60,80,fur);oval(105,-270,60,80,fur)}if(ty==='monkey'){circ(-95,-260,35,fur);circ(95,-260,35,fur)}
+  if(ty==='cat'||ty==='lion'||ty==='dog')[-1,1].forEach(d=>ty==='dog'?oval(d*90,-270,28,65,'#8a5a34',-d*.3):oval(d*60,-340,28,45,fur,d*.5));
+  if(ty==='ant'){[-1,1].forEach(d=>{ln([[d*30,-330],[d*75,-420+Math.sin(t*5)*8]]);circ(d*75,-420+Math.sin(t*5)*8,14,fur);ln([[d*40,-120],[d*130,-150]])})}
+  oval(0,-110,70,80,ty==='ant'?fur:col);circ(0,-260,95,fur)}
+ const ey=human?-310:-280,blink=(t+i)%3.3<.12;
+ [-30,30].forEach(e=>{if(blink)ln([[e-14,ey],[e+14,ey]],6);else{circ(e,ey,17,'#fff');circ(e+3,ey+2,8,'#1b1340',false)}});
+ const my=human?-267:-222;
+ if(ty==='elephant'){x.beginPath();x.moveTo(0,-255);x.quadraticCurveTo(10,-160,60+(talk?mouth*30:0),-190);x.strokeStyle='#8c97aa';x.lineWidth=36;x.lineCap='round';x.stroke()}
+ if(ty==='bird'){x.beginPath();x.moveTo(-32,-250);x.lineTo(32,-250);x.lineTo(0,-205+mouth*30);x.closePath();x.fillStyle='#ff9f1c';x.fill();x.stroke()}
+ else oval(ty==='elephant'?-35:0,my,20,4+mouth*24,'#7a1f2b');
+ x.restore()}
+function wrap(text,max){const w=text.split(/\s+/),out=[];let l='';w.forEach(a=>{const n=l?l+' '+a:a;if(x.measureText(n).width>max&&l){out.push(l);l=a}else l=n});if(l)out.push(l);return out}
+function words(text,cx,cy,size,color,max=640){x.font=`bold ${size}px "Noto Sans Devanagari",system-ui,sans-serif`;x.textAlign='center';x.textBaseline='middle';x.lineJoin='round';
+ wrap(text,max).forEach((l,i)=>{x.lineWidth=size*.2;x.strokeStyle='#1b1340';x.strokeText(l,cx,cy+i*size*1.4,max);x.fillStyle=color;x.fillText(l,cx,cy+i*size*1.4,max)})}
+function draw(st,t,total,level){
+ let k=0;st.lines.forEach((l,i)=>{if(t>=l.start-.3)k=i});const l=st.lines[k],speaking=t>=l.start&&t<l.start+l.dur;
+ background(l.place,t);const n=st.chars.length;
+ st.chars.forEach((c,i)=>{const talk=speaking&&l.who===c.id,cx=W/(n+1)*(i+1)+(n>1?(i-(n-1)/2)*30:0),s=(n>2?.68:.95)*(talk?1.12:1);
+  figure(c,i,cx,930,s,talk,talk?level:0,t);words(c.name,cx,965,n>3?26:30,talk?'#ffd23f':'#fff',W/n-20)});
+ if(t<l.start&&k===0){words(st.title,W/2,200,60,'#ffd23f');return}
+ if(t>total-2.3){x.fillStyle='rgba(20,12,50,.75)';x.fillRect(0,0,W,H);words('समाप्त',W/2,560,96,'#ffd23f');words(st.title,W/2,700,40,'#fff');return}
+ const who=st.chars.find(c=>c.id===l.who);x.font='bold 40px sans-serif';
+ const rows=(x.font='bold 40px "Noto Sans Devanagari",system-ui,sans-serif',wrap(l.text,620)).length;
+ x.fillStyle='rgba(20,12,50,.82)';x.beginPath();x.roundRect(25,1010,670,80+rows*56,30);x.fill();
+ words(who?who.name:'सूत्रधार',W/2,1045,30,'#ffd23f');words(l.text,W/2,1103,40,'#fff',620)}
+// ---------- record ----------
+async function record(st,m,ac){
+ const mime=['video/mp4;codecs=avc1.42E01F,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(v=>window.MediaRecorder&&MediaRecorder.isTypeSupported(v));
+ if(!mime)throw new Error('यह ब्राउज़र वीडियो रिकॉर्ड नहीं कर सकता। नया Chrome इस्तेमाल करें।');
+ const dest=ac.createMediaStreamDestination(),src=ac.createBufferSource(),an=ac.createAnalyser();an.fftSize=1024;
+ src.buffer=m.audio;src.connect(dest);src.connect(ac.destination);
+ const stream=cv.captureStream(30);dest.stream.getAudioTracks().forEach(a=>stream.addTrack(a));
+ const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4e6}),parts=[];rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
+ const stopped=new Promise(r=>rec.onstop=r);
+ // mouth movement follows the voice clip of the current line
+ const level=t=>{const i=st.lines.findIndex(l=>t>=l.start&&t<l.start+l.dur);if(i<0)return 0;const d=st.bufs[i].getChannelData(0),p=(t-st.lines[i].start)*st.bufs[i].sampleRate|0;
+  let s=0;for(let k=p;k<p+600&&k<d.length;k++)s+=Math.abs(d[k]);return Math.min(1,s/600*9)};
+ let hidden=false;const vis=()=>{if(document.hidden)hidden=true};document.addEventListener('visibilitychange',vis);
+ let lock;try{lock=await navigator.wakeLock.request('screen')}catch(e){}
+ await ac.resume();draw(st,0,m.total,0);rec.start(1000);const t0=ac.currentTime+.05;src.start(t0);
+ await new Promise(done=>{(function f(){const t=Math.max(0,ac.currentTime-t0);draw(st,t,m.total,level(t));log(`वीडियो बन रहा है... ${Math.min(100,t/m.total*100)|0}%\nस्क्रीन चालू रखें, इस पेज से बाहर न जाएँ।`);
+  t<m.total&&!hidden?requestAnimationFrame(f):done()})()});
+ rec.stop();await stopped;src.stop();lock&&lock.release();document.removeEventListener('visibilitychange',vis);
+ if(hidden)throw new Error('पेज बीच में छिप गया, वीडियो अधूरा रहा। दोबारा बटन दबाएँ (आवाज़ें दोबारा नहीं बनेंगी)।');
+ return new Blob(parts,{type:mime.split(';')[0]})}
+const DEMO={title:'चींटी और शेर',characters:[{id:'c1',name:'मिनी चींटी',type:'ant',gender:'female'},{id:'c2',name:'शेरू',type:'lion',gender:'male'}],
+ scenes:[{place:'forest',lines:[{who:'narrator',text:'एक जंगल में एक घमंडी शेर रहता था।',sfx:'bird'},{who:'c2',text:'यहाँ सबसे बड़ा सिर्फ़ मैं हूँ!',sfx:'roar'},{who:'c1',text:'बड़ा होना काफ़ी नहीं, समझदार भी बनो।',sfx:'boing'}]},{place:'night',lines:[{who:'narrator',text:'उस रात शेर ने अपनी गलती मान ली।',sfx:'magic'}]}]};
+let cache=null;
+async function run(demo){
+ const key=$('key').value.trim(),idea=$('idea').value.trim(),n=+$('len').value;
+ if(!demo&&!key)return log('पहले Sarvam API Key डालें।');
+ const ac=new AudioContext();ac.resume();$('go').disabled=$('demo').disabled=true;$('out').innerHTML='';
+ try{if(!demo)try{localStorage.setItem('sk',key)}catch(e){}
+  const tag=demo?'demo':idea+'|'+n;
+  if(!cache||cache.tag!==tag){let st;
+   if(demo)st=parseStory(JSON.stringify(DEMO));else{log('कहानी लिखी जा रही है...');st=await makeStory(idea,n,key)}
+   castVoices(st);st.bufs=[];
+   for(let i=0;i<st.lines.length;i++){const l=st.lines[i],c=st.chars.find(c=>c.id===l.who);log(`आवाज़ बन रही है ${i+1}/${st.lines.length}`);
+    st.bufs.push(demo?beep(ac,l.text,c?st.chars.indexOf(c)+1:0):await speak(l.text,c?c.voice:'shubh',c?c.pace:.95,key,ac))}
+   cache={tag,st}}
+  const st=cache.st;log('संगीत और sound effects जुड़ रहे हैं...');const m=await mix(st,st.bufs);
+  await document.fonts.ready;cv.style.display='block';cv.scrollIntoView({behavior:'smooth'});
+  const blob=await record(st,m,ac),mp4=blob.type==='video/mp4',url=URL.createObjectURL(blob);
+  cv.style.display='none';$('out').innerHTML=`<video controls playsinline style="display:block" src="${url}"></video><a class="btn" download="hindi-kahani.${mp4?'mp4':'webm'}" href="${url}">⬇ वीडियो डाउनलोड करें (${mp4?'MP4':'WebM'})</a>`;
+  log('✅ वीडियो तैयार है!'+(mp4?'':'\nइस ब्राउज़र ने MP4 की जगह WebM बनाया। MP4 के लिए Chrome अपडेट करें।'))}
+ catch(e){log('❌ '+e.message)}
+ ac.close();$('go').disabled=$('demo').disabled=false}
+$('go').onclick=()=>run(false);$('demo').onclick=()=>run(true);
+</script></body></html>
